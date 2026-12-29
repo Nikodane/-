@@ -82,3 +82,11 @@ h1{font-size:26px}h2{font-size:20px}.quiz h2{font-size:18px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:760px){nav button{justify-content:flex-start;padding-inline:1px}.topic button{min-height:40px}}
 @media(max-width:380px){nav button{font-size:11px}}
+.ordering{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin:16px 0}
+.ordering button{padding:5px 0}
+.ordering button:hover:not(:disabled){background:transparent}
+.switch{width:36px;height:21px;background:var(--mid);border-radius:15px;display:flex;align-items:center;padding:3px}
+.switch:before{content:"";width:15px;height:15px;border-radius:50%;background:var(--paper);transition:transform .16s}
+[aria-checked=true] .switch{background:var(--ink)}
+[aria-checked=true] .switch:before{transform:translateX(15px)}
+@media(prefers-reduced-motion:reduce){.switch:before{transition:none}}

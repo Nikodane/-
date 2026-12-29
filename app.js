@@ -17,7 +17,7 @@ const paths={
 const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`;
 const main=document.querySelector('main'),key='jq-1';
 const btn=(action,label,cls='out',disabled=false)=>`<button class="${cls}" data-action="${action}" ${disabled?'disabled':''}>${label}</button>`;
-const fresh=()=>({dark:false,runs:{},latest:{},history:[],mistakes:[],right:0,wrong:0,time:0,last:''});
+const fresh=()=>({fixed:false,dark:false,runs:{},latest:{},history:[],mistakes:[],right:0,wrong:0,time:0,last:''});
 let db,cats,questions,ids,page='home',runKey='',result,stamp=null,locked=false;
 const Q=id=>questions[id-1], option=(id,x)=>Q(id).options.find(o=>o.id===x);
 const correct=(id,x)=>Q(id).correctId===x;
@@ -159,7 +159,7 @@ function quiz(){
  const r=db.runs[runKey],pool=r.ids,i=r.pos,id=pool[i],q=Q(id),x=r.answers[id],count=Object.keys(r.answers).length,order=r.order[id];
  return `<div class="row"><div class="timer pair">${icon('clock')}<span id="timer">${clock(r.ms)}</span></div>${btn('home','Сақтап шығу')}</div>
  <div class="quiz"><article class="card"><div class="row"><span class="pill">${i+1} / ${pool.length}</span><small>${cats[q.category-1]}</small></div>
- ${bar(count,pool.length)}<h2>${id}. ${q.question}</h2>
+ ${bar(count,pool.length)}<h2>№ ${id}. ${q.question}</h2>
  <div class="answers">${order.map((v,j)=>{
  const state=x?correct(id,v)?'good':v===x?'bad':'':r.pick===v?'selected':'';
  return btn('pick:'+j,'<span>'+('ABCD'[j])+'</span>'+option(id,v).text+(state==='good'?icon('check'):state==='bad'?icon('cross'):''),'answer '+state,!!x)
@@ -167,13 +167,17 @@ function quiz(){
  <div class="row actions">${btn('prev',icon('prev')+'Алдыңғы сұрақ','out',!i)}
  ${!x?btn('confirm','Жауапты тексеру','primary',!r.pick):i<pool.length-1?btn('next','Келесі сұрақ'+icon('next'),'primary'):count<pool.length?btn('unanswered','Жауапсыз сұраққа өту','primary'):btn('finish','Емтиханды аяқтау','primary')}</div></article>
  <aside class="card"><h3>${name(runKey)}</h3><p>Жауап берілді · ${count}/${pool.length}</p>${isError(runKey)?'<p>Қалған қателер · '+missed(pool).length+'</p>':''}
- <div class="numbers">${pool.map((n,j)=>btn('goto:'+j,n,(r.answers[n]?correct(n,r.answers[n])?'good':'bad':'out')+(j===i?' current':''))).join('')}</div>
+ <small>Сұрақ нөмірлері · PDF</small><div class="numbers">${pool.map((n,j)=>btn('goto:'+j,n,(r.answers[n]?correct(n,r.answers[n])?'good':'bad':'out')+(j===i?' current':''))).join('')}</div>
  <div class="row muted"><span style="color:var(--yes)">✓ Дұрыс · ${score(r).yes}</span><span style="color:var(--no)">× Қате · ${score(r).bad.length}</span></div>
  <div class="cluster actions">${btn('finish','Емтиханды аяқтау')}${btn('new:'+runKey,'Қайта бастау','')}</div></aside></div>`;
 }
 function render(top=true){
  header();
  main.innerHTML=({home,grid:()=>'<h1>Бөлім бойынша дайындық</h1>'+topics(),errors,stats,quiz,results})[page]();
+ if(page!=='stats'){
+  const anchor=main.querySelector(page==='quiz'?'.timer':page==='home'?'h1 + p':'h1');
+  (page==='quiz'?anchor.parentElement:anchor).insertAdjacentHTML('afterend',orderControl());
+ }
  if(top)window.scrollTo(0,0);
  const cur=document.querySelector('.current');
  if(cur)cur.parentElement.scrollTop=cur.offsetTop-cur.parentElement.offsetTop-cur.parentElement.clientHeight/2;
@@ -183,10 +187,45 @@ function go(to){
  stamp=to==='quiz'&&!document.hidden?performance.now():null;
  save();render();
 }
-function shuffle(){
- const arr=[...'abcd'];
- for(let i=3;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}
+function arrange(items,previous){
+ const arr=[...items];
+ if(db.fixed)return arr;
+ for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}
+ // Avoid a visibly unchanged order when switching modes.
+ if(arr.length>1&&previous&&arr.every((v,i)=>v===previous[i])){
+  const j=1+Math.floor(Math.random()*(arr.length-1));
+  [arr[0],arr[j]]=[arr[j],arr[0]];
+ }
  return arr;
+}
+function setOrder(r){
+ const sorted=[...r.ids].sort((a,b)=>a-b);
+ r.ids=arrange(sorted,r.ids);
+ r.order=Object.fromEntries(sorted.map(id=>[id,arrange('abcd',r.order?.[id]||'abcd')]));
+ r.fixed=!!db.fixed;
+}
+function orderControl(){
+ return `<div class="ordering"><button type="button" role="switch" aria-checked="${!!db.fixed}" data-action="order" aria-describedby="modeNote"><span class="switch"></span>Бастапқы ретті сақтау</button><small id="modeNote">${db.fixed?'Сұрақтар мен жауап нұсқалары бастапқы ретпен беріледі.':'Сұрақтар мен жауап нұсқалары аралас ретпен беріледі.'}</small></div>`;
+}
+function toggleOrder(){
+ db.fixed=!db.fixed;
+ for(const r of Object.values(db.runs)){
+  const current=r.ids[r.pos];
+  setOrder(r);
+  // Preserve the current question and its draft if work has begun.
+  if(r.pick||r.answers[current]){
+   r.pos=r.ids.indexOf(current);
+  }else{
+   const next=r.ids.findIndex(id=>!r.answers[id]);
+   const alternative=r.ids.findIndex(id=>id!==current&&!r.answers[id]);
+   if(!db.fixed&&r.ids[next]===current&&alternative>=0){
+    [r.ids[next],r.ids[alternative]]=[r.ids[alternative],r.ids[next]];
+   }
+   r.pos=next;
+  }
+ }
+ save();render(false);
+ document.querySelector('[data-action=order]').focus({preventScroll:true});
 }
 const isError=k=>k.startsWith('e')||k==='review';
 function play(k,restart=false,pool){
@@ -196,7 +235,8 @@ function play(k,restart=false,pool){
   const n=+k.slice(1);
   pool=pool||(k==='custom'?r.ids:k==='full'?ids:k.startsWith('s')?section(n):k==='review'?missed(r?.ids||[]):missed(n?section(n):ids));
   if(!pool.length)return go('errors');
-  db.runs[k]={key:k,ids:pool,answers:{},order:Object.fromEntries(pool.map(id=>[id,shuffle()])),pos:0,pick:null,ms:0};
+  db.runs[k]={key:k,ids:pool,answers:{},pos:0,pick:null,ms:0};
+  setOrder(db.runs[k]);
  }
  runKey=k;go('quiz');
 }
@@ -216,7 +256,10 @@ function submit(r,id){
    if(index===other.pos)other.pick=null;
    if(index<other.pos||other.pos>=other.ids.length)other.pos--;
   }else if(!ok&&index<0&&(k==='e0'||k==='e'+Q(id).category)){
-   other.ids.push(id);other.order[id]=shuffle();
+   const current=other.ids[other.pos];
+   const pos=db.fixed?other.ids.filter(n=>n<id).length:Math.floor(Math.random()*(other.ids.length+1));
+   other.ids.splice(pos,0,id);other.order[id]=arrange('abcd');
+   other.pos=other.ids.indexOf(current);
   }
  }
  save();render(false);
@@ -233,10 +276,11 @@ function action(command){
  tick();
  const [a,arg]=command.split(':'),j=Number(arg);
  if(['home','grid','errors','stats'].includes(a))return go(a);
+ if(a==='order')return toggleOrder();
  if(a==='theme'){db.dark=!db.dark;save();header();return}
  if(a==='reset'){
   if(confirm('Барлық нәтиже, қате және аяқталмаған тест өшіріледі. Растайсыз ба?')){
-   db={...fresh(),dark:db.dark};go('home');
+   db={...fresh(),dark:db.dark,fixed:db.fixed};go('home');
   }return;
  }
  if(a==='play'||a==='new')return play(arg,a==='new');
@@ -267,7 +311,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{
  if(main.inert||page!=='quiz'||e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
- if(/^[1-4]$/.test(e.key)){e.preventDefault();action('pick:'+(+e.key-1))}
+ if(/^[1-4]$/.test(e.key)){e.preventDefault();document.activeElement.blur();action('pick:'+(+e.key-1))}
  if(e.key==='Enter'&&(e.target.closest('.answer')||!e.target.closest('button,summary'))){
   e.preventDefault();document.querySelector('.quiz .actions .primary')?.click();
  }
@@ -277,6 +321,11 @@ async function init(){
   const data=window.JUZ_DATA||await (await fetch('./questions.json')).json();
   questions=data.questions;cats=data.categories;ids=questions.map(q=>q.id);
   db=load();runKey=db.last;
+  db.fixed=db.fixed===true;
+  for(const r of Object.values(db.runs)){
+   if(typeof r.fixed==='boolean')continue;
+   const current=r.ids[r.pos];setOrder(r);r.pos=r.pick||Object.keys(r.answers).length?r.ids.indexOf(current):0;
+  }
   if(db.runs[runKey]){page='quiz';tick()}
   render();
  }catch(error){main.textContent='Сұрақтар жүктелмеді. Сайтты HTTP арқылы ашып, бетті жаңартыңыз.';console.error(error)}
